@@ -109,7 +109,7 @@ def inspect_path(label: str, path: Path, max_depth: int) -> dict[str, Any]:
 def build_report(scan_path: Path | None, max_depth: int) -> dict[str, Any]:
     usage = shutil.disk_usage(HOME)
     if scan_path is not None:
-        entries = [inspect_path("Custom scan", scan_path.expanduser().resolve(), max_depth)]
+        entries = [inspect_path("Custom scan", scan_path.expanduser(), max_depth)]
     else:
         entries = [inspect_path(label, path, max_depth) for label, path in CANDIDATES]
 
