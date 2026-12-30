@@ -5,4 +5,7 @@ venv/
 .pytest_cache/
 .coverage
 disk-report.json
+cleanup-result.json
+.disk-guardian/
+plans/
 .DS_Store
