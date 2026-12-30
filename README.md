@@ -18,7 +18,7 @@ Mac Disk Guardian helps macOS users understand what is consuming disk space, ide
 
 ## Quick start
 
-Requires macOS and Python 3.9+.
+Requires macOS and Python 3.10+.
 
 ```bash
 git clone https://github.com/Junpgle/Mac-Disk-Guardian.git
