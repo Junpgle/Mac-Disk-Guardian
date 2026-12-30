@@ -18,7 +18,7 @@ Mac Disk Guardian 帮助用户弄清磁盘空间被什么占用，识别可能�
 
 ## 快速开始
 
-需要 macOS 和 Python 3.9+。
+需要 macOS 和 Python 3.10+。
 
 ```bash
 git clone https://github.com/Junpgle/Mac-Disk-Guardian.git
