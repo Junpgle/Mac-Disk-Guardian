@@ -22,7 +22,10 @@ from .cleanup import (
     plan_protected_paths,
     recipe_catalog,
 )
+from .content import ContentError, scan_cloud, scan_duplicates
 from .rendering import (
+    render_cloud_text,
+    render_duplicates_text,
     render_recipes_text,
     render_result_text,
     render_scan_text,
@@ -185,6 +188,64 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     scan.set_defaults(handler=_run_scan)
 
+    duplicates = subparsers.add_parser(
+        "duplicates",
+        help="List exact duplicate files in user-content locations (read-only).",
+    )
+    duplicates.add_argument(
+        "--path",
+        action="append",
+        type=Path,
+        help="Directory root to include; repeatable. If omitted, common user-content roots are scanned.",
+    )
+    duplicates.add_argument(
+        "--min-size-mb",
+        type=float,
+        default=10.0,
+        help="Minimum file size in MiB to consider for duplicate matching (default: 10).",
+    )
+    duplicates.add_argument(
+        "--max-groups",
+        type=int,
+        default=50,
+        help="Maximum duplicate groups to include; 0 includes all groups (default: 50).",
+    )
+    duplicates.add_argument("--json", action="store_true", help="Print JSON instead of text.")
+    duplicates.add_argument(
+        "--output",
+        type=Path,
+        help="Write the inventory to a new file (never inside scanned roots).",
+    )
+    duplicates.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow atomically replacing an existing regular output file.",
+    )
+    duplicates.set_defaults(handler=_run_duplicates)
+
+    cloud = subparsers.add_parser(
+        "cloud",
+        help="Inventory locally materialized versus online-only Google Drive/Nutstore files.",
+    )
+    cloud.add_argument(
+        "--top",
+        type=int,
+        default=50,
+        help="Number of largest local cloud files to include; 0 includes all (default: 50).",
+    )
+    cloud.add_argument("--json", action="store_true", help="Print JSON instead of text.")
+    cloud.add_argument(
+        "--output",
+        type=Path,
+        help="Write the inventory to a new file (never inside CloudStorage).",
+    )
+    cloud.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow atomically replacing an existing regular output file.",
+    )
+    cloud.set_defaults(handler=_run_cloud)
+
     plan = subparsers.add_parser(
         "plan", help="Create a read-only cleanup plan for one fixed recipe."
     )
@@ -284,6 +345,62 @@ def _run_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_duplicates(args: argparse.Namespace) -> int:
+    if args.min_size_mb < 0:
+        raise CliError("--min-size-mb must be zero or greater")
+    if args.max_groups < 0:
+        raise CliError("--max-groups must be zero or greater")
+    explicit_roots: list[Path] | None = None
+    if args.path:
+        explicit_roots = []
+        for raw in args.path:
+            root = _absolute_lexical(raw)
+            if not os.path.lexists(root):
+                raise CliError(f"duplicate root does not exist: {root}")
+            if os.path.islink(root):
+                raise CliError(f"refusing symlink duplicate root: {root}")
+            if not root.is_dir():
+                raise CliError(f"duplicate root is not a directory: {root}")
+            explicit_roots.append(root)
+    report = scan_duplicates(
+        roots=explicit_roots,
+        min_file_size=int(args.min_size_mb * 1024 * 1024),
+        max_groups=args.max_groups,
+    )
+    rendered = _json_text(report) if args.json else render_duplicates_text(report)
+    if args.output:
+        output = write_text_safely(
+            args.output,
+            rendered,
+            protected_paths=report["roots"],
+            overwrite=args.overwrite,
+        )
+        print(f"Duplicate inventory written to {output}")
+    else:
+        print(rendered, end="")
+    return 0
+
+
+def _run_cloud(args: argparse.Namespace) -> int:
+    if args.top < 0:
+        raise CliError("--top must be zero or greater")
+    report = scan_cloud(top=args.top)
+    rendered = _json_text(report) if args.json else render_cloud_text(report)
+    if args.output:
+        protected = [report["cloud_root"]]
+        protected.extend(item["root"] for item in report["providers"])
+        output = write_text_safely(
+            args.output,
+            rendered,
+            protected_paths=protected,
+            overwrite=args.overwrite,
+        )
+        print(f"Cloud inventory written to {output}")
+    else:
+        print(rendered, end="")
+    return 0
+
+
 def _run_apply(args: argparse.Namespace) -> int:
     plan = load_plan_file(args.plan)
     result = apply_plan(plan, args.plan_id)
@@ -312,7 +429,7 @@ def _run_recipes(args: argparse.Namespace) -> int:
     return 0
 
 
-COMMANDS = {"scan", "plan", "apply", "recipes"}
+COMMANDS = {"scan", "plan", "apply", "recipes", "duplicates", "cloud"}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -331,6 +448,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(raw)
     try:
         return int(args.handler(args))
-    except (CliError, CleanupError, ValueError, OSError) as exc:
+    except (CliError, CleanupError, ContentError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
