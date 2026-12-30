@@ -162,6 +162,62 @@ class CliTests(unittest.TestCase):
         self.assertFalse(plan_path.exists())
         self.assertTrue(child.exists())
 
+    def test_duplicates_cli_lists_groups_and_protects_scanned_roots(self):
+        downloads = self.home / "Downloads"
+        documents = self.home / "Documents"
+        downloads.mkdir()
+        documents.mkdir()
+        (downloads / "a.bin").write_bytes(b"A" * 4096)
+        (documents / "b.bin").write_bytes(b"A" * 4096)
+        code, stdout, stderr = self._run(
+            ["duplicates", "--min-size-mb", "0.001", "--json"]
+        )
+        self.assertEqual(code, 0, stderr)
+        report = json.loads(stdout)
+        self.assertEqual(report["command"], "duplicates")
+        self.assertEqual(report["total_groups_found"], 1)
+        self.assertEqual(report["groups"][0]["file_count"], 2)
+
+        output = downloads / "duplicate-report.json"
+        code, stdout, stderr = self._run(
+            [
+                "duplicates",
+                "--min-size-mb",
+                "0.001",
+                "--json",
+                "--output",
+                str(output),
+            ]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("refusing to write inside", stderr)
+        self.assertFalse(output.exists())
+
+    def test_cloud_cli_lists_only_user_files_and_protects_cloud_root(self):
+        cloud = self.home / "Library/CloudStorage/GoogleDrive-test"
+        user_file = cloud / "我的云端硬盘/notes.txt"
+        user_file.parent.mkdir(parents=True)
+        user_file.write_text("local copy", encoding="utf-8")
+        internal = cloud / ".tmp/cache.bin"
+        internal.parent.mkdir(parents=True)
+        internal.write_bytes(b"x" * 4096)
+
+        code, stdout, stderr = self._run(["cloud", "--json"])
+        self.assertEqual(code, 0, stderr)
+        report = json.loads(stdout)
+        self.assertEqual(report["command"], "cloud")
+        self.assertEqual(report["providers"][0]["name"], "Google Drive")
+        self.assertEqual(report["local_files_total"], 1)
+        self.assertEqual(report["local_files"][0]["path"], str(user_file))
+
+        output = cloud / "cloud-report.json"
+        code, stdout, stderr = self._run(
+            ["cloud", "--json", "--output", str(output)]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("refusing to write inside", stderr)
+        self.assertFalse(output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) | [English](README.md)
 
-**面向 macOS 的安全优先磁盘审计与固定配方清理 skill。**
+**面向 macOS 的安全优先磁盘审计、重复文件/云盘清单与固定配方清理 skill。**
 
 Mac Disk Guardian 帮助你弄清磁盘空间被什么占用、定位大文件，并通过可审阅、带文件元数据指纹的计划，清理经过审核的常见开发缓存。
 
@@ -13,6 +13,9 @@ Mac Disk Guardian 帮助你弄清磁盘空间被什么占用、定位大文件�
 - 默认以**不限深度**审计 17 个常见 macOS 缓存/数据位置，覆盖 Xcode、Homebrew、npm/pnpm/Yarn、pip/uv、CocoaPods、Gradle、Flutter、SwiftPM、Maven、Android 和 Docker 元信息。
 - 同时报告**磁盘分配大小**和**逻辑大小**；标记不完整扫描（`partial`）；每个被扫描树内硬链接只计一次；不跟随符号链接。
 - 扫描用户明确选择的文件或目录，在限定输出内报告最大文件与最大的直接子项。
+- 在常见用户内容位置中先用大小分组、再本地计算 SHA-256，列出精确重复组；列出每一份路径供用户选择，不自动删除。
+- 盘点 Google Drive 与坚果云的本地实体和仅云端占位文件，不打开或下载云端占位文件。
+- 提供全盘对账手册（APFS 容器/卷、Data/`du` 总量、受 TCC 保护的未归因缺口）以及 AI Agent 工作区/工程副本核查流程，避免把固定缓存扫描当成整盘占用。
 - 为每条结果标注风险（`low`/`medium`/`high`/`unknown`）、处理方式（`cleanup_recipe`/`review_only`/`preserve`）、所属工具、建议以及可选的固定 `recipe_id`。
 - 生成只读清理计划：包含精确目标、元数据指纹、后果、恢复限制和内容摘要（`plan_id`）。
 - 只允许执行四个固定配方：`xcode-derived-data`、`npm-cache-clean`、`pip-cache-purge`、`homebrew-cleanup`。
@@ -61,6 +64,34 @@ python3 scripts/disk_guardian.py scan --json --output disk-report.json
 python3 -m unittest discover -s tests -v
 ```
 
+## 只读重复文件与云盘清单
+
+列出精确重复文件（默认扫描常见用户内容位置中不小于 10 MiB 的文件）：
+
+```bash
+python3 scripts/disk_guardian.py duplicates --min-size-mb 10 --json
+```
+
+可用可重复的 `--path` 指定根目录，用 `--max-groups 0` 包含全部重复组。隐藏文件、构建/依赖/VCS 生成目录、包目录、符号链接、硬链接别名以及云端 `dataless` 占位文件会被跳过。输出列出每份文件的路径、修改时间、占用空间，以及是本地还是云盘副本；**工具不会替你选择保留哪一份，也不会删除任何文件**。
+
+盘点 Google Drive/坚果云的本地实体与仅云端文件：
+
+```bash
+python3 scripts/disk_guardian.py cloud --json
+```
+
+`local_files` 占用本地空间；`dataless_files` 是 macOS File Provider 已有的仅云端占位文件，工具从不打开或下载它们。云盘客户端隐藏目录（`.tmp`、`.Trash`、`.Encrypted`、`.shortcut-targets-by-id`）会被排除。若要让文件只留在云端，请先确认云端副本存在，再使用 Google Drive 的 **Remove download** 或坚果云的 **释放本地空间** 控件。不要把删除、移动 `~/Library/CloudStorage/...` 文件当作省空间捷径——客户端可能把删除同步到云端。
+
+范围、参数、字段与安全操作说明见[重复文件与云盘清单](references/duplicates-and-cloud.md)。
+
+## 全盘对账与 Agent 工程副本
+
+固定缓存扫描不等于全盘清单：已知开发缓存可能只有几 GiB，而大头在已安装应用、项目构建产物、虚拟机、SDK、云盘数据或受 TCC 保护的位置。请使用[全盘对账手册](references/reconciliation-playbook.md)：对照 APFS 容器/各卷占用与分层 `du` 结果，显式检查快照，如实报告未归因缺口，并把已安装应用、缓存、生成产物、用户数据分开，再决定是否能清理。
+
+同一工程似乎同时存在于多个 AI Agent 工作区（`~/Documents/ChatGPT`、`~/Documents/Codex`、`~/Documents/antigravity` 或 IDE 工程目录）时，文件重叠本身不足以授权删除整个工程。[工程副本核查流程](references/duplicates-and-cloud.md#project-level-copies-and-agent-working-folders)会核对 Git remote、分支、提交、worktree、未提交/未跟踪文件和 canonical 归属；先引导用户切换工作文件夹，保全只在 fork 或旧克隆上存在的分支/改动，确认后才允许删除旧工程的精确目录。
+
+Agent 状态目录不是可用工程：DSH 的 sessions/attachments/runtimes、WorkBuddy 的日志与回滚快照、豆包的 `sandbox_trash`、OpenCode 的数据库和内部快照可能很大，但不是可切换的工作目录。对这些目录的应用清理必须另行明确批准，不能当作“重复工程”删除。
+
 ## 安全清理流程
 
 查看本机可用的固定配方：
@@ -108,6 +139,7 @@ python3 scripts/disk_guardian.py apply \
 5. **保护用户数据。** Xcode Archives、项目源码、凭据、SSH/ADB 密钥、浏览器数据、应用数据库、备份、本地 Maven 制品以及 Docker 管理的磁盘镜像都应保留或单独审阅，不能当作常规缓存清理。
 6. **校验新鲜度与边界。** `apply` 时会重新生成计划；被编辑或已过期的计划会直接失败。符号链接根目录被拒绝、符号链接子项被跳过；直接删除不跟随链接，也不跨越文件系统边界。
 7. **如实报告。** 区分 `completed`、`partial`、`failed`。回收字节数是目标变化或估算值，不保证 Finder 的可用空间会等量增加。
+8. **列出清单不等于获得授权。** 重复文件必须由用户选择要删除的副本；云盘文件必须由用户通过客户端“仅在线/释放本地空间”操作。两个只读命令都不会删除、移动、同步或改变云盘可用性。
 
 完整规则见[安全策略](references/safety-policy.md)。
 
@@ -135,7 +167,7 @@ ln -s "/absolute/path/to/Mac-Disk-Guardian" \
 
 该 provider 会监听 skill 根目录并刷新目录清单；可以在新会话中确认 skill 已加载。本仓库不会自动修改你的 DSH profile。
 
-Skill 要求 Agent 先扫描并解释结果，展示精确计划，等待用户明确批准该 `plan_id` 后才执行，并如实报告部分失败或失败。文档采用渐进式加载：[SKILL.md](SKILL.md) 是入口，需要时再阅读[安全策略](references/safety-policy.md)、[固定配方](references/recipes.md)和 [JSON 结构](references/report-schema.md)。
+Skill 要求 Agent 先扫描并解释结果；当缓存结果无法解释整盘占用时先做全盘对账；在需要时列出重复文件/云盘/工程副本候选供用户选择；展示精确清理计划并等待用户明确批准该 `plan_id` 后才执行，并如实报告部分失败或失败。文档采用渐进式加载：[SKILL.md](SKILL.md) 是入口，需要时再阅读[安全策略](references/safety-policy.md)、[固定配方](references/recipes.md)、[JSON 结构](references/report-schema.md)、[全盘对账手册](references/reconciliation-playbook.md)和[重复文件/云盘/工程副本说明](references/duplicates-and-cloud.md)。
 
 ## 支持范围
 
@@ -148,6 +180,9 @@ Skill 要求 Agent 先扫描并解释结果，展示精确计划，等待用户�
 | 构建工具 | Gradle、Flutter、SwiftPM、Maven | Gradle/Flutter/SwiftPM 人工审阅；Maven 本地仓库保留 |
 | 移动开发 / 运行时 | Android 用户数据、Docker Desktop 磁盘镜像 | 保留；仅在另行审阅后通过所属工具管理 |
 | 通用 | 用户指定文件/目录、大文件与最大直接子项 | 只读元信息审计，不自动清理 |
+| 精确重复文件 | 用户内容/云盘根目录中大小相同的候选文件 | 本地 SHA-256 分组供用户选择，不提供自动删除配方 |
+| 云存储 | `~/Library/CloudStorage` 下的 Google Drive 与坚果云 | 只读统计本地实体与 `dataless` 占位；仅在线需通过客户端控件 |
+| 全盘对账与 Agent 工作区 | APFS/Data/`du` 总量、TCC 缺口、AI Agent 工程目录与状态目录 | 只读流程指引；删除旧工程前必须切换工作目录、保全分支并取得明确批准 |
 
 ## 已知限制
 
@@ -156,6 +191,9 @@ Skill 要求 Agent 先扫描并解释结果，展示精确计划，等待用户�
 - 为保证准确，默认遍历不限深度。特别大的目录可能耗时更久；仅在你接受明确报告的截断时使用 `--max-depth`。
 - Docker 存储由 Docker Desktop 管理。本工具只报告磁盘镜像元数据，不会清理镜像、容器、卷或该镜像文件本身。
 - 固定执行器刻意保持很小。人工清理建议不能通过 `apply` 执行；增加新配方需要代码、测试和安全审阅。
+- 重复检测受所选根目录、大小阈值和排除规则限制（跳过隐藏/构建/依赖/VCS 内容与 `dataless` 占位）。检测会在本地读取候选内容做哈希，超大范围可能较慢；工具不判断哪一份是权威副本。
+- 云盘清单是某一时刻的快照；客户端可能在扫描之间自动下载或移除本地缓存。工具不会修改同步模式或可用性。
+- 全盘对账与工程副本核查属于流程指引，不是自动命令；受 TCC 保护的数据在用户授予完全磁盘访问权限或查看“储存空间”前可能保持未归因。当前版本没有自动删除工程目录的配方。
 
 ## 参与贡献
 

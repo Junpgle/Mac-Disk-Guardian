@@ -12,6 +12,8 @@ Thanks for helping improve Mac Disk Guardian.
 ## Pull requests
 
 - Keep `scan` and `plan` read-only; only `apply` may change files, and only through a reviewed fixed recipe.
+- Keep `duplicates` read-only: it may hash eligible local files, but must never output contents, upload hashes, choose a winner for the user, or delete a copy. Keep `cloud` metadata-only: `dataless` files must never be opened, downloaded, evicted, moved, or modified.
+- Do not add automatic deletion of duplicates or CloudStorage files without a separate design and safety review. Future duplicate removal must require an explicit selected path, revalidate the content hash and at least one surviving verified copy, and refuse symlinks/placeholders. Cloud-only changes belong in the provider's own UI, not in a delete/move recipe.
 - Add tests for new scanning behavior, including symlinks, depth truncation, and malformed inputs.
 - Handle missing paths and permission errors gracefully.
 - Do not follow symlinks when traversing directories.
@@ -23,6 +25,7 @@ Thanks for helping improve Mac Disk Guardian.
   - stale and edited/tampered plans, wrong or missing plan IDs, and root-privilege refusal;
   - failure paths for command recipes, including nonzero exit, missing tools, stale targets, and honest result reporting;
   - refusal to write report/plan/result files inside scanned or cleanup paths.
+- For duplicate/cloud changes, add tests for exact matching (including same-size different-content files), hard-link aliases, generated/hidden directory exclusions, truncated group limits, provider totals, hidden provider internals, and output-path protection.
 - Keep the skill's approval protocol intact: show the exact saved plan, wait for explicit user approval of its `plan_id`, then apply only that plan. Never auto-apply or treat a generic "clean everything" as approval.
 
 ## Development

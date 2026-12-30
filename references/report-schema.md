@@ -31,6 +31,37 @@ Each finding contains:
 
 Hard-linked files are counted once per scanned tree. `partial` means totals are incomplete. Symlinks are never followed. APFS metadata can make both size values differ from reclaimable space.
 
+## Duplicate inventory: `command: "duplicates", mode: "read-only"`
+
+Created by `duplicates`; it lists candidates and never deletes.
+
+- `roots`, `roots_missing`, `roots_skipped`: selected scan roots and skips
+- `min_file_size_bytes`, `max_groups`
+- `stats`: `files_seen`, `files_considered`, `files_below_min_size`, `dataless_skipped`, `hardlinks_skipped`, `unreadable`, `hash_skipped`, `bytes_hashed`
+- `total_groups_found`, `groups_truncated`, `groups`
+- Each group:
+  - `group_id` (`dup-` prefix), full `sha256`, `file_count`
+  - `size_bytes_each`, `total_logical_bytes`, `redundant_logical_bytes` (assumes one copy kept), `allocated_total_bytes`
+  - `files`: each has `path`, `allocated_bytes`, `size_bytes`, `modified_at`, and `cloud_provider` (`Google Drive`, `坚果云`, other provider name, or `null`)
+- `notes`: matching, exclusion, and safety limits
+
+Files are grouped by size then matching full local SHA-256. Hidden files/directories, generated build/dependency/VCS directories, bundles, symlinks, hard-linked aliases, files below the threshold, and `dataless` cloud placeholders are excluded. `bytes_hashed` is local read volume, not file content output.
+
+## Cloud inventory: `command: "cloud", mode: "read-only"`
+
+Metadata-only snapshot; no cloud file is opened, downloaded, evicted, or modified.
+
+- `cloud_root`
+- `providers`: each has `name`, `root`, `files_total`, `local_files`, `dataless_files`, `local_allocated_bytes`, `local_logical_bytes`, `dataless_logical_bytes`, `unreadable_entries`
+- `local_files_total`, `local_files_truncated`, `local_files`
+- Each local file has `path`, `provider`, `group`, `allocated_bytes`, `size_bytes`, `modified_at`
+- `local_groups`: `provider`, `group`, `local_files`, `local_allocated_bytes`, `local_logical_bytes`
+- `notes`: placeholder semantics and provider-safe actions
+
+`dataless_files` carry macOS `SF_DATALESS` (`0x40000000`): they are already online-only placeholders and are not opened or downloaded. `dataless_logical_bytes` is cloud-side length, not local usage. Hidden provider internals (`.tmp`, `.Trash`, `.Encrypted`, `.shortcut-targets-by-id`) and hidden files/directories are skipped. `local_groups` uses a display grouping of up to three path components after provider-specific prefixes; it is not a cleanup boundary.
+
+Use `--top 0` to include all materialized files. Values are a point-in-time snapshot; providers can hydrate or evict files between scans.
+
 ## Cleanup plan: `mode: "cleanup-plan"`
 
 Created by `plan` and saved with `--output`. Planning is read-only.

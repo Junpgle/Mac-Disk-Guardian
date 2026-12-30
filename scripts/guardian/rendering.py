@@ -142,3 +142,91 @@ def render_result_text(result: dict[str, Any]) -> str:
     lines.append("")
     lines.append(result["note"])
     return "\n".join(lines)
+
+
+def render_duplicates_text(report: dict[str, Any]) -> str:
+    groups = report["groups"]
+    total_redundant = sum(
+        group["redundant_logical_bytes"] for group in groups
+    )
+    lines = [
+        "Mac Disk Guardian — exact duplicate inventory (read-only)",
+        f"Minimum file size: {human_size(report['min_file_size_bytes'])}",
+        f"Files considered: {report['stats']['files_considered']}",
+        f"Groups found: {report['total_groups_found']} "
+        f"(showing {len(groups)})",
+        f"Redundant logical bytes in shown groups: {human_size(total_redundant)}",
+        "No files were changed.",
+        "",
+    ]
+    if not groups:
+        lines.append("No exact duplicate groups matched the current thresholds.")
+    for group in groups:
+        lines.append(
+            f"[{group['group_id']}] {group['file_count']} identical copies × "
+            f"{human_size(group['size_bytes_each'])} — "
+            f"redundant logical {human_size(group['redundant_logical_bytes'])}"
+        )
+        files = group["files"]
+        for index, item in enumerate(files[:20], start=1):
+            provider = item.get("cloud_provider") or "local"
+            lines.append(
+                f"  {index:>2}. {human_size(item['allocated_bytes']):>10} on disk  "
+                f"{item['modified_at'][:10]}  {provider:<10}  {item['path']}"
+            )
+        if len(files) > 20:
+            lines.append(f"  … {len(files) - 20} more copies in JSON")
+        lines.append("")
+    if groups:
+        lines.append(
+            "Choose a copy to keep in each group; nothing is selected or deleted automatically. "
+            "Generated/dependency/VCS directories, hidden files, symlinks, and dataless cloud placeholders were skipped."
+        )
+    lines.extend(report.get("notes", []))
+    return "\n".join(lines)
+
+
+def render_cloud_text(report: dict[str, Any]) -> str:
+    lines = [
+        "Mac Disk Guardian — cloud local-copy inventory (read-only)",
+        "No files were opened, downloaded, evicted, or modified.",
+        "",
+    ]
+    if not report["providers"]:
+        lines.append("No CloudStorage provider roots found.")
+    for provider in report["providers"]:
+        lines.append(
+            f"{provider['name']}: local {provider['local_files']} files / "
+            f"{human_size(provider['local_allocated_bytes'])} on disk; "
+            f"already online-only {provider['dataless_files']} files / "
+            f"{human_size(provider['dataless_logical_bytes'])} cloud-side logical"
+        )
+    if report["providers"]:
+        lines.append("")
+        lines.append("Largest locally materialized cloud files:")
+        for item in report["local_files"][:25]:
+            lines.append(
+                f"  {human_size(item['allocated_bytes']):>10} on disk  "
+                f"{item['modified_at'][:10]}  {item['provider']:<11}  "
+                f"{item['path']}"
+            )
+        if report["local_files_total"] > 25:
+            lines.append(
+                f"  … {report['local_files_total'] - 25} more local files in JSON"
+            )
+        lines.append("")
+        lines.append("Largest local groups (provider / folder):")
+        for group in report["local_groups"][:20]:
+            lines.append(
+                f"  {human_size(group['local_allocated_bytes']):>10}  "
+                f"{group['local_files']:>5} files  "
+                f"{group['provider']} / {group['group']}"
+            )
+        lines.append("")
+        lines.append(
+            "To keep a file only in the cloud, verify the cloud copy and use the provider's "
+            "'Remove download' / '释放本地空间' control. Never delete or move a CloudStorage "
+            "file as a shortcut: sync can propagate that deletion to the cloud."
+        )
+    lines.extend(report.get("notes", []))
+    return "\n".join(lines)

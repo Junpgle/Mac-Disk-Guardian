@@ -39,6 +39,29 @@ class SkillPackageTests(unittest.TestCase):
         self.assertIn("No unsolicited cleanup", text)
         self.assertIn("protected data", text.lower())
 
+    def test_reconciliation_and_ad_hoc_guardrails_are_present(self):
+        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("references/reconciliation-playbook.md", text)
+        self.assertIn("Cache scan is not full-disk reconciliation", text)
+        self.assertIn("Clarify ambiguous wording", text)
+        self.assertIn("Batch scope must stay literal", text)
+        self.assertIn("Ad-hoc cleanup needs separate exact confirmation", text)
+        self.assertIn("Agent state directories such as", text)
+
+        duplicate_ref = (ROOT / "references/duplicates-and-cloud.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("A branch can be pushed to a GitHub fork", duplicate_ref)
+        self.assertIn("Agent locations: working copies vs state", duplicate_ref)
+        self.assertIn("sandbox_trash", duplicate_ref)
+        self.assertIn("OpenCode", duplicate_ref)
+        self.assertIn("WorkBuddy", duplicate_ref)
+
+        safety = (ROOT / "references/safety-policy.md").read_text(encoding="utf-8")
+        self.assertIn("Clarify deletion vs eviction wording", safety)
+        self.assertIn("Recover CloudStorage mistakes carefully", safety)
+        self.assertIn("Batch, project and sandbox safeguards", safety)
+
 
 if __name__ == "__main__":
     unittest.main()
